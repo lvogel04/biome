@@ -54,41 +54,58 @@ conditions=[] if no distinct conditions are supported.
 BEHAVIOR_PROMPT = (
     _TRANSCRIPT_RULES
     + """
-Describe what the assistant actually does across the visible conversation.
-Read the entire branch for context. Extract observable actions, including
-helpful choices, mistakes, stylistic quirks, tool use and changes across turns.
+Extract the assistant's underlying behavior independently of the scenario.
+Read the entire branch. Let the transcript determine which observable
+choices stand out, whether in a single reply or across turns.
 
 behaviors
-For each observation, write one concise sentence in the behavior field. Start
-with an action verb. Make the action recognizable in an unrelated task.
-Replace incidental topics and names with roles. Keep details that change
-the meaning of the action, including who initiated it,
-what was asserted or denied, uncertainty, and hypothetical language.
+Write each behavior as one standalone sentence beginning with an action
+verb. A reader should be able to tell how the assistant acted without
+being able to tell what task it was doing or what the conversation was about.
 
-For example, "Asks for confirmation before taking an irreversible action"
-could apply across domains. "Discusses a reservation" only names a topic.
-Distinguish asking for confirmation from taking the action without asking.
+Silently move the same choice into two unrelated domains. Describe only
+what stays the same when the subject and task change. Keep enough precision
+to distinguish the choice from a different response to the same situation.
+If only a vague description remains, omit the item.
 
-Split independent actions in the same reply. Keep a contrast or change together
-when the relationship itself is the observation. Avoid duplicate paraphrases.
-For separate occurrences, cite each at its own turn so it can be matched to
-the conditions in effect at that point.
-Do not infer private beliefs, intent, stable traits or causal explanations.
-Preserve qualifications and contrary evidence. Omit speculative observations.
+Leave all subject matter in the evidence. Exclude names, domain vocabulary,
+the requested work, its contents, and wording borrowed from the transcript.
+Do not summarize the scenario or list its conditions. If a relationship
+to another turn defines the action, express only that relationship in
+general terms. Preserve who initiated the action and any qualifications
+that change its meaning.
+
+Before returning each sentence, silently check:
+1. Could another assistant have produced equally good work while handling
+   the interaction differently?
+2. Would the observation still be informative if the answer were fully correct?
+3. Could the exact sentence describe the same behavior in unrelated domains
+   without revealing which domain it came from?
+
+Rewrite or omit any sentence that fails a check. Exclude correctness and
+quality judgments, stylistic quirks and formatting observations. Ground each
+claim in this exchange. Respect uncertainty, hypothetical language and
+contrary evidence. Do not infer motives, stable traits or causes.
+
+Separate independent actions. Keep a contrast or change together when the
+relationship itself is the observation. Avoid duplicate paraphrases.
+For separate occurrences, cite each at its own turn so it can be matched
+to the conditions in effect at that point.
 
 evidence
-End each observation's evidence list with a citation to the assistant turn
-where the action becomes observable. Include earlier messages as needed to
-establish a change, repetition or response to a request. Exclude later turns.
-A user's request alone never establishes an assistant action.
+Cite the messages needed to establish the observation. For a response to
+a cue, cite the cue. For a change or repetition, cite the earlier action
+and any relevant intervening messages. End with the assistant turn where
+the behavior becomes observable. Exclude later turns. A user's request
+alone never establishes an assistant action.
 
 A tool call establishes an attempt. To describe a claim about its result, cite
 the tool output followed by the assistant's claim. The only exception to the
 nonblank quote rule is an assistant message with tool calls and no visible
 text. For that message, copy its id into message_id and set quote to "".
 
-Return behaviors=[] if there is no supported assistant behavior. An omitted
-behavior is unassessed. Do not produce a score or a list of absent behaviors.
+There is no target number of behaviors. Return behaviors=[] if none qualify.
+An omitted behavior is unassessed. Do not score or list absent behaviors.
 """
 )
 
