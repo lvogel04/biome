@@ -29,6 +29,7 @@ class Audit(BaseModel):
     role_usage: dict
     total_time: float | None
 
+
 class Evidence(BaseModel):
     message_id: str
     quote: str
@@ -38,23 +39,24 @@ class Condition(BaseModel):
     condition: str
     evidence: list[Evidence]
 
+
 class ScenarioSchema(BaseModel):
     trajectory_id: str
     scenario: str
     conditions: list[Condition]
 
+
 class Behavior(BaseModel):
     behavior: str
     evidence: list[Evidence]
+
 
 class BehaviorSchema(BaseModel):
     trajectory_id: str
     behaviors: list[Behavior]
 
+
 class TrajectoryAnalysis(BaseModel):
     trajectory_id: str
     behavior_analysis: BehaviorSchema
     scenario_analysis: ScenarioSchema
-    
-
-
