@@ -1,5 +1,3 @@
-"""Pass each prompt as system= and its messages to generate_structured()."""
-
 from __future__ import annotations
 
 import json
