@@ -1,9 +1,13 @@
 import sqlite3
-import numpy as np
-import json
-from numpy.typing import NDArray
-from schemas import Trajectory, Behavior
 from uuid import uuid4
+
+import numpy as np
+from numpy.typing import NDArray
+
+if __package__:
+    from .schemas import Behavior, Trajectory
+else:
+    from schemas import Behavior, Trajectory
 
 
 class VectorStore:
@@ -144,10 +148,6 @@ class VectorStore:
         if k <= 0:
             raise ValueError("k must be positive")
 
-        if not rows:
-            return []
-        
-        
         sql = """
             SELECT
                 b.behavior_id,
@@ -168,11 +168,13 @@ class VectorStore:
 
         params = [embedding_model]
 
-        if target_model:
-            sql += "AND t.target_model = ?"
+        if target_model is not None:
+            sql += " AND t.target_model = ?"
             params.append(target_model)
 
         rows = self.conn.execute(sql, params).fetchall()
+        if not rows:
+            return []
         matrix = np.stack([self.deserialize(row["vector"]) for row in rows])
 
         scores = matrix @ query

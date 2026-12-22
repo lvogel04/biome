@@ -1,8 +1,8 @@
 """very simple embedder for behavior embeddings"""
 
-from sentence_transformers import SentenceTransformer
 import numpy as np
 from numpy.typing import NDArray
+from sentence_transformers import SentenceTransformer
 
 
 class Embedder:
@@ -21,7 +21,7 @@ class Embedder:
 
     def embed_batch(self, texts: list[str]) -> NDArray[np.float32]:
         if not texts:
-            return np.empty((0, self.dimension), dtype=np.float32)
+            return np.empty((0, self.dimensions), dtype=np.float32)
         vectors = self.model.encode(
             texts,
             batch_size=self.batch_size,
