@@ -1,4 +1,6 @@
-from pydantic import BaseModel
+from typing import Literal
+
+from pydantic import BaseModel, Field
 
 
 class Message(BaseModel):
@@ -46,17 +48,45 @@ class ScenarioSchema(BaseModel):
     conditions: list[Condition]
 
 
-class Behavior(BaseModel):
-    behavior: str
+class Observation(BaseModel):
+    observation: str
     evidence: list[Evidence]
 
 
-class BehaviorSchema(BaseModel):
+class ObservationSchema(BaseModel):
     trajectory_id: str
-    behaviors: list[Behavior]
+    observations: list[Observation]
 
 
 class TrajectoryAnalysis(BaseModel):
     trajectory_id: str
-    behavior_analysis: BehaviorSchema
+    observation_analysis: ObservationSchema
     scenario_analysis: ScenarioSchema
+
+
+class BehaviorDefinition(BaseModel):
+    """A named pattern spanning multiple possible manifestations."""
+
+    name: str = Field(min_length=1)
+    definition: str = Field(min_length=1)
+    inclusion_criteria: list[str] = Field(min_length=1)
+    exclusion_criteria: list[str] = Field(min_length=1)
+
+
+class MatchBehavior(BaseModel):
+    decision: Literal["match"]
+    behavior_id: str
+
+
+class CreateBehavior(BaseModel):
+    decision: Literal["create"]
+    proposed_behavior: BehaviorDefinition
+
+
+class DeferObservation(BaseModel):
+    decision: Literal["defer"]
+
+
+class DiscoveryDecision(BaseModel):
+    outcome: MatchBehavior | CreateBehavior | DeferObservation
+    rationale: str

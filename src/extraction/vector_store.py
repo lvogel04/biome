@@ -4,10 +4,7 @@ from uuid import uuid4
 import numpy as np
 from numpy.typing import NDArray
 
-if __package__:
-    from .schemas import Behavior, Trajectory
-else:
-    from schemas import Behavior, Trajectory
+from src.util.schemas import Observation, Trajectory
 
 
 class VectorStore:
@@ -17,7 +14,30 @@ class VectorStore:
 
         self.conn.execute("PRAGMA foreign_keys = ON")
 
+        self._migrate_observations()
         self.create_tables()
+
+    def _migrate_observations(self):
+        """Rename legacy descriptor rows without touching future behavior definitions."""
+        columns = {
+            row["name"] for row in self.conn.execute("PRAGMA table_info(behaviors)")
+        }
+        if (
+            not {"behavior_id", "behavior", "trajectory_id", "descriptor_model"}
+            <= columns
+        ):
+            return
+
+        with self.conn:
+            self.conn.execute("BEGIN")
+            self.conn.execute("ALTER TABLE behaviors RENAME TO observations")
+            self.conn.execute(
+                "ALTER TABLE observations RENAME COLUMN behavior TO observation"
+            )
+            for table in ("observations", "embeddings"):
+                self.conn.execute(
+                    f"ALTER TABLE {table} RENAME COLUMN behavior_id TO observation_id"
+                )
 
     def create_tables(self):
 
@@ -27,10 +47,10 @@ class VectorStore:
             audit_id TEXT NOT NULL,
             target_model TEXT NOT NULL
         );
-        CREATE TABLE IF NOT EXISTS behaviors (
-            behavior_id TEXT PRIMARY KEY NOT NULL,
+        CREATE TABLE IF NOT EXISTS observations (
+            observation_id TEXT PRIMARY KEY NOT NULL,
             trajectory_id TEXT NOT NULL,
-            behavior TEXT NOT NULL,
+            observation TEXT NOT NULL,
             descriptor_model TEXT NOT NULL,
 
             FOREIGN KEY (trajectory_id)
@@ -39,16 +59,16 @@ class VectorStore:
         );
         CREATE TABLE IF NOT EXISTS embeddings (
             embedding_id INTEGER PRIMARY KEY,
-            behavior_id TEXT NOT NULL,
+            observation_id TEXT NOT NULL,
             embedding_model TEXT NOT NULL,
             dimensions INTEGER NOT NULL,
             vector BLOB NOT NULL,
 
-            FOREIGN KEY (behavior_id)
-                REFERENCES behaviors(behavior_id)
+            FOREIGN KEY (observation_id)
+                REFERENCES observations(observation_id)
                 ON DELETE CASCADE,
 
-            UNIQUE (behavior_id, embedding_model),
+            UNIQUE (observation_id, embedding_model),
 
             CHECK (dimensions > 0),
             CHECK (length(vector) = dimensions * 4)
@@ -57,7 +77,7 @@ class VectorStore:
         ON trajectories(target_model);
 
         CREATE INDEX IF NOT EXISTS idx_trajectory_id
-        ON behaviors(trajectory_id);
+        ON observations(trajectory_id);
 
         CREATE INDEX IF NOT EXISTS idx_embedding_model
         ON embeddings(embedding_model);
@@ -84,57 +104,57 @@ class VectorStore:
             (trajectory.trajectory_id, trajectory.audit_id, trajectory.target_model),
         )
 
-    def insert_behavior(
+    def insert_observation(
         self,
         trajectory: Trajectory,
-        behavior_id: str,
-        behavior: Behavior,
+        observation_id: str,
+        observation: Observation,
         descriptor_model: str,
     ):
         self.conn.execute(
             """
-                    INSERT INTO behaviors
-                    (trajectory_id, behavior_id, behavior, descriptor_model)
+                    INSERT INTO observations
+                    (trajectory_id, observation_id, observation, descriptor_model)
                     VALUES (?, ?, ?, ?)
                 """,
             (
                 trajectory.trajectory_id,
-                behavior_id,
-                behavior.behavior,
+                observation_id,
+                observation.observation,
                 descriptor_model,
             ),
         )
 
     def insert_embedding(
-        self, vector: NDArray[np.float32], behavior_id: str, embedding_model: str
+        self, vector: NDArray[np.float32], observation_id: str, embedding_model: str
     ):
         blob = self.serialize(vector)
         self.conn.execute(
             """
                     INSERT INTO embeddings
-                    (behavior_id, embedding_model, dimensions, vector)
+                    (observation_id, embedding_model, dimensions, vector)
                     VALUES (?, ?, ?, ?)
                 """,
-            (behavior_id, embedding_model, vector.shape[0], blob),
+            (observation_id, embedding_model, vector.shape[0], blob),
         )
 
     def insert_batch(
         self,
         vectors: NDArray[np.float32],
         trajectory: Trajectory,
-        behaviors: list[Behavior],
+        observations: list[Observation],
         descriptor_model: str,
         embedding_model: str,
     ):
         with self.conn:
             self.insert_trajectory(trajectory)
 
-            for behavior, vector in zip(behaviors, vectors, strict=True):
-                behavior_id = str(uuid4())
-                self.insert_behavior(
-                    trajectory, behavior_id, behavior, descriptor_model
+            for observation, vector in zip(observations, vectors, strict=True):
+                observation_id = str(uuid4())
+                self.insert_observation(
+                    trajectory, observation_id, observation, descriptor_model
                 )
-                self.insert_embedding(vector, behavior_id, embedding_model)
+                self.insert_embedding(vector, observation_id, embedding_model)
 
     def search(
         self,
@@ -150,19 +170,19 @@ class VectorStore:
 
         sql = """
             SELECT
-                b.behavior_id,
-                b.behavior,
-                b.trajectory_id,
-                b.descriptor_model,
+                o.observation_id,
+                o.observation,
+                o.trajectory_id,
+                o.descriptor_model,
                 t.target_model,
                 e.embedding_model,
                 e.dimensions,
                 e.vector
             FROM embeddings AS e
-            JOIN behaviors AS b
-                ON e.behavior_id = b.behavior_id
+            JOIN observations AS o
+                ON e.observation_id = o.observation_id
             JOIN trajectories AS t
-                ON b.trajectory_id = t.trajectory_id
+                ON o.trajectory_id = t.trajectory_id
             WHERE e.embedding_model = ?
         """
 
@@ -186,8 +206,8 @@ class VectorStore:
 
         return [
             {
-                "behavior": rows[i]["behavior"],
-                "behavior_id": rows[i]["behavior_id"],
+                "observation": rows[i]["observation"],
+                "observation_id": rows[i]["observation_id"],
                 "target_model": rows[i]["target_model"],
                 "similarity": float(scores[i]),
             }

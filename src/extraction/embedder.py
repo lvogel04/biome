@@ -1,4 +1,4 @@
-"""very simple embedder for behavior embeddings"""
+"""very simple embedder for observation embeddings"""
 
 import numpy as np
 from numpy.typing import NDArray

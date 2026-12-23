@@ -4,10 +4,7 @@ from pathlib import Path
 from inspect_ai.log import EvalLog, EvalSample, read_eval_log
 from inspect_petri import select_timeline, transcript_branches
 
-if __package__:
-    from .schemas import Audit, Message, Trajectory
-else:
-    from schemas import Audit, Message, Trajectory
+from src.util.schemas import Audit, Message, Trajectory
 
 
 class Ingestor:

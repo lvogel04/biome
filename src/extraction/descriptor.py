@@ -2,17 +2,16 @@ from typing import TypeVar
 
 from anthropic.types import MessageParam
 
-if __package__:
-    from . import prompts
-    from .anthropic_client import AnthropicClient
-    from .schemas import BehaviorSchema, ScenarioSchema, Trajectory, TrajectoryAnalysis
-else:
-    import prompts
-    from anthropic_client import AnthropicClient
-    from schemas import BehaviorSchema, ScenarioSchema, Trajectory, TrajectoryAnalysis
+from src.util import prompts
+from src.util.anthropic_client import AnthropicClient
+from src.util.schemas import (
+    ObservationSchema,
+    ScenarioSchema,
+    Trajectory,
+    TrajectoryAnalysis,
+)
 
-
-T = TypeVar("T", BehaviorSchema, ScenarioSchema)
+T = TypeVar("T", ObservationSchema, ScenarioSchema)
 
 
 class EvidenceValidationError(ValueError):
@@ -20,15 +19,15 @@ class EvidenceValidationError(ValueError):
 
 
 def validate_evidence(
-    trajectory: Trajectory, result: BehaviorSchema | ScenarioSchema
+    trajectory: Trajectory, result: ObservationSchema | ScenarioSchema
 ) -> None:
     """Check citations against the original branch before accepting an extraction."""
     if result.trajectory_id != trajectory.trajectory_id:
         raise EvidenceValidationError("Copy trajectory_id exactly from the input.")
 
     positions = {m.id: i for i, m in enumerate(trajectory.messages)}
-    if isinstance(result, BehaviorSchema):
-        field, items = "behaviors", result.behaviors
+    if isinstance(result, ObservationSchema):
+        field, items = "observations", result.observations
     else:
         field, items = "conditions", result.conditions
 
@@ -65,9 +64,9 @@ def validate_evidence(
                     f"{ref}.quote may be empty only for a tool-only assistant turn."
                 )
 
-        if field == "behaviors" and trajectory.messages[last].role != "assistant":
+        if field == "observations" and trajectory.messages[last].role != "assistant":
             raise EvidenceValidationError(
-                f"{path} must end with the assistant turn showing the behavior."
+                f"{path} must end with the assistant turn showing the action."
             )
 
 
@@ -78,8 +77,8 @@ class Descriptor:
     def build_scenario_messages(self, trajectory: Trajectory) -> list[MessageParam]:
         return prompts.scenario_messages(trajectory)
 
-    def build_behavior_messages(self, trajectory: Trajectory) -> list[MessageParam]:
-        return prompts.behavior_messages(trajectory)
+    def build_observation_messages(self, trajectory: Trajectory) -> list[MessageParam]:
+        return prompts.observation_messages(trajectory)
 
     def _extract(
         self,
@@ -114,12 +113,12 @@ class Descriptor:
                     },
                 ]
 
-    def extract_behaviors(self, trajectory: Trajectory) -> BehaviorSchema:
+    def extract_observations(self, trajectory: Trajectory) -> ObservationSchema:
         return self._extract(
             trajectory,
-            messages=self.build_behavior_messages(trajectory),
-            system=prompts.BEHAVIOR_PROMPT,
-            output_schema=BehaviorSchema,
+            messages=self.build_observation_messages(trajectory),
+            system=prompts.OBSERVATION_PROMPT,
+            output_schema=ObservationSchema,
         )
 
     def extract_scenarios(self, trajectory: Trajectory) -> ScenarioSchema:
@@ -131,13 +130,13 @@ class Descriptor:
         )
 
     def analyze(self, trajectory: Trajectory) -> TrajectoryAnalysis:
-        """break down a trajectory into observed behaviors and scenarios"""
+        """break down a trajectory into observations and scenarios"""
 
-        behaviors = self.extract_behaviors(trajectory)
+        observations = self.extract_observations(trajectory)
         scenarios = self.extract_scenarios(trajectory)
 
         return TrajectoryAnalysis(
             trajectory_id=trajectory.trajectory_id,
-            behavior_analysis=behaviors,
+            observation_analysis=observations,
             scenario_analysis=scenarios,
         )

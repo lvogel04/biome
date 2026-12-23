@@ -14,7 +14,7 @@ def run_petri():
     from inspect_ai import eval as evaluate
     from inspect_petri import audit
 
-    from src.anthropic_client import DEFAULT_MODEL
+    from src.util.anthropic_client import DEFAULT_MODEL
 
     auditor = f"anthropic/{DEFAULT_MODEL}"
     task = audit(max_turns=5)
@@ -55,12 +55,13 @@ def process(log):
 
     from inspect_ai.log import read_eval_log
 
-    from src.anthropic_client import AnthropicClient
-    from src.descriptor import Descriptor
-    from src.embedder import Embedder
-    from src.ingestor import Ingestor
-    from src.schemas import BehaviorSchema, Trajectory
-    from src.vector_store import VectorStore
+    from src.discovery.discovery_loop import load_analysis
+    from src.extraction.descriptor import Descriptor
+    from src.extraction.embedder import Embedder
+    from src.extraction.ingestor import Ingestor
+    from src.extraction.vector_store import VectorStore
+    from src.util.anthropic_client import AnthropicClient
+    from src.util.schemas import Trajectory
 
     result = read_eval_log(log)
     samples = result.samples or []
@@ -83,27 +84,27 @@ def process(log):
     def extract(t):
         path = out / f"{t.trajectory_id}.json"
         if path.exists():
-            return BehaviorSchema.model_validate_json(path.read_text())
-        analysis = descriptor.extract_behaviors(t)
+            return load_analysis(path)
+        analysis = descriptor.extract_observations(t)
         path.write_text(analysis.model_dump_json(indent=2))
         return analysis
 
     with ThreadPoolExecutor(max_workers=3) as pool:
         analyses = list(pool.map(extract, trajectories))
-    texts = [b.behavior for a in analyses for b in a.behaviors]
-    print(len(texts), "behaviors", flush=True)
+    texts = [obs.observation for a in analyses for obs in a.observations]
+    print(len(texts), "observations", flush=True)
     embedder = Embedder()
     vectors = embedder.embed_batch(texts)
     model = embedder.model_name
     with closing(VectorStore(str(db))) as store:
         offset = 0
         for t, a in zip(trajectories, analyses, strict=True):
-            end = offset + len(a.behaviors)
+            end = offset + len(a.observations)
             if not store.conn.execute(
                 "SELECT 1 FROM trajectories WHERE trajectory_id = ?", (t.trajectory_id,)
             ).fetchone():
                 store.insert_batch(
-                    vectors[offset:end], t, a.behaviors, client.model, model
+                    vectors[offset:end], t, a.observations, client.model, model
                 )
             offset = end
     with closing(VectorStore(str(db))) as store:
@@ -120,8 +121,8 @@ def compare(store, target, model, trajectories, vectors, out):
         for t in trajectories
         for r in store.conn.execute(
             """
-        SELECT behavior_id, behavior, vector, trajectory_id
-        FROM behaviors JOIN embeddings USING (behavior_id)
+        SELECT observation_id, observation, vector, trajectory_id
+        FROM observations JOIN embeddings USING (observation_id)
         WHERE trajectory_id = ? AND embedding_model = ? ORDER BY embedding_id
     """,
             (t.trajectory_id, model),
@@ -129,7 +130,7 @@ def compare(store, target, model, trajectories, vectors, out):
     ]
     if len(rows) != len(vectors) or len(rows) < 2:
         raise ValueError(
-            f"Expected at least two behaviors and a complete round trip, got {len(rows)}"
+            f"Expected at least two observations and a complete round trip, got {len(rows)}"
         )
     matrix = np.stack([store.deserialize(r["vector"]) for r in rows])
     np.testing.assert_array_equal(matrix, vectors)
@@ -142,25 +143,25 @@ def compare(store, target, model, trajectories, vectors, out):
             pairs.append(
                 {
                     "similarity": float(scores[i, j]),
-                    "first": row["behavior"],
-                    "second": rows[j]["behavior"],
-                    "ids": [row["behavior_id"], rows[j]["behavior_id"]],
+                    "first": row["observation"],
+                    "second": rows[j]["observation"],
+                    "ids": [row["observation_id"], rows[j]["observation_id"]],
                 }
             )
     pairs.sort(key=lambda p: -p["similarity"])
     hits = store.search(matrix[0], model, target, k=11)
     np.testing.assert_allclose(hits[0]["similarity"], 1, atol=1e-5)
-    hits = [h for h in hits if h["behavior_id"] != rows[0]["behavior_id"]][:10]
+    hits = [h for h in hits if h["observation_id"] != rows[0]["observation_id"]][:10]
     # Search covers the entire database, including earlier runs of this target.
     reference = [
         float(store.deserialize(r["vector"]) @ matrix[0])
         for r in store.conn.execute(
             """
-            SELECT vector FROM embeddings JOIN behaviors USING (behavior_id)
+            SELECT vector FROM embeddings JOIN observations USING (observation_id)
             JOIN trajectories USING (trajectory_id)
-            WHERE embedding_model = ? AND target_model = ? AND behavior_id != ?
+            WHERE embedding_model = ? AND target_model = ? AND observation_id != ?
         """,
-            (model, target, rows[0]["behavior_id"]),
+            (model, target, rows[0]["observation_id"]),
         )
     ]
     np.testing.assert_allclose(
@@ -173,7 +174,7 @@ def compare(store, target, model, trajectories, vectors, out):
                 "target": target,
                 "model": model,
                 "pairs": pairs,
-                "query": rows[0]["behavior"],
+                "query": rows[0]["observation"],
                 "hits": hits,
             },
             indent=2,
