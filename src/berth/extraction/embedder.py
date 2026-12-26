@@ -2,15 +2,18 @@
 
 import numpy as np
 from numpy.typing import NDArray
-from sentence_transformers import SentenceTransformer
+
+DEFAULT_EMBEDDER = "sentence-transformers/all-MiniLM-L6-v2"
 
 
 class Embedder:
     def __init__(
         self,
-        model: str = "sentence-transformers/all-MiniLM-L6-v2",
+        model: str = DEFAULT_EMBEDDER,
         batch_size: int = 32,
     ):
+        from sentence_transformers import SentenceTransformer
+
         self.model = SentenceTransformer(model)
         self.model_name = model
         self.batch_size = batch_size

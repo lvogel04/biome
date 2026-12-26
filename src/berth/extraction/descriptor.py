@@ -2,9 +2,9 @@ from typing import TypeVar
 
 from anthropic.types import MessageParam
 
-from src.util import prompts
-from src.util.anthropic_client import AnthropicClient
-from src.util.schemas import (
+from berth.util import prompts
+from berth.util.anthropic_client import AnthropicClient
+from berth.util.schemas import (
     ObservationSchema,
     ScenarioSchema,
     Trajectory,

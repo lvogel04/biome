@@ -1,15 +1,14 @@
 import sqlite3
-from uuid import uuid4
 
 import numpy as np
 from numpy.typing import NDArray
 
-from src.util.schemas import Observation, Trajectory
+from berth.util.schemas import Observation, Trajectory
 
 
 class VectorStore:
     def __init__(self, path: str = "data/biome.db"):
-        self.conn = sqlite3.connect(path)
+        self.conn = sqlite3.connect(path, uri=True, timeout=10)
         self.conn.row_factory = sqlite3.Row
 
         self.conn.execute("PRAGMA foreign_keys = ON")
@@ -138,24 +137,6 @@ class VectorStore:
             (observation_id, embedding_model, vector.shape[0], blob),
         )
 
-    def insert_batch(
-        self,
-        vectors: NDArray[np.float32],
-        trajectory: Trajectory,
-        observations: list[Observation],
-        descriptor_model: str,
-        embedding_model: str,
-    ):
-        with self.conn:
-            self.insert_trajectory(trajectory)
-
-            for observation, vector in zip(observations, vectors, strict=True):
-                observation_id = str(uuid4())
-                self.insert_observation(
-                    trajectory, observation_id, observation, descriptor_model
-                )
-                self.insert_embedding(vector, observation_id, embedding_model)
-
     def search(
         self,
         query: NDArray[np.float32],
@@ -183,10 +164,10 @@ class VectorStore:
                 ON e.observation_id = o.observation_id
             JOIN trajectories AS t
                 ON o.trajectory_id = t.trajectory_id
-            WHERE e.embedding_model = ?
+            WHERE e.embedding_model = ? AND e.dimensions = ?
         """
 
-        params = [embedding_model]
+        params = [embedding_model, len(query)]
 
         if target_model is not None:
             sql += " AND t.target_model = ?"
@@ -201,8 +182,7 @@ class VectorStore:
 
         k = min(k, len(scores))
 
-        indices = np.argpartition(-scores, k - 1)[:k]
-        indices = indices[np.argsort(-scores[indices])]
+        indices = np.argsort(-scores, kind="stable")[:k]
 
         return [
             {

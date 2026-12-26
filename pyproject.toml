@@ -1,0 +1,21 @@
+[build-system]
+requires = ["setuptools>=75"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "berth"
+version = "0.1.0"
+description = "Behavioral Evaluation Red Teaming Harness"
+requires-python = ">=3.12"
+dependencies = [
+    "anthropic>=0.75", "filelock>=3", "inspect-ai>=0.3.292", "inspect-petri>=3.1.1,<4",
+    "numpy>=1.26", "openai>=2", "pydantic>=2.10", "sentence-transformers>=5",
+]
+
+[tool.setuptools.packages.find]
+where = ["src"]
+include = ["berth", "berth.*"]
+namespaces = false
+
+[tool.setuptools.package-data]
+berth = ["schema.sql"]

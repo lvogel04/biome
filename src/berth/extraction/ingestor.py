@@ -1,10 +1,7 @@
-import json
-from pathlib import Path
-
-from inspect_ai.log import EvalLog, EvalSample, read_eval_log
+from inspect_ai.log import EvalLog, EvalSample
 from inspect_petri import select_timeline, transcript_branches
 
-from src.util.schemas import Audit, Message, Trajectory
+from berth.util.schemas import Audit, Message, Trajectory
 
 
 class Ingestor:
@@ -21,7 +18,13 @@ class Ingestor:
                 fields = message.model_dump(
                     include={"id", "role", "tool_calls", "tool_call_id"}
                 )
-                messages.append(Message(content=message.text, **fields))
+                content = message.text
+                # Inspect stores tool failures separately from ordinary response text.
+                if message.role == "tool" and message.error:
+                    error = message.error.message
+                    if error and error not in content:
+                        content = f"{content}\n{error}" if content else error
+                messages.append(Message(content=content, **fields))
 
             trajectories.append(
                 Trajectory(
@@ -49,31 +52,4 @@ class Ingestor:
                 role: usage.model_dump() for role, usage in sample.role_usage.items()
             },
             total_time=sample.total_time,
-        )
-
-    def write_jsonl(self, path: Path, items: list, id_field: str):
-        with path.open("a+", encoding="utf-8") as file:
-            file.seek(0)
-            seen = {json.loads(line)[id_field] for line in file if line.strip()}
-            for item in items:
-                item_id = getattr(item, id_field)
-                if item_id not in seen:
-                    file.write(item.model_dump_json() + "\n")
-                    seen.add(item_id)
-
-    def ingest(self, input_str: str, output_dir: str):
-        input_path = Path(input_str)
-        output_path = Path(output_dir)
-        output_path.mkdir(parents=True, exist_ok=True)
-
-        log = read_eval_log(input_path, resolve_attachments=True)
-        audits = []
-        trajectories = []
-        for sample in log.samples or []:
-            trajectories.extend(self.extract_trajectories(log, sample))
-            audits.append(self.extract_audit(log, sample))
-
-        self.write_jsonl(output_path / "audits.jsonl", audits, "audit_id")
-        self.write_jsonl(
-            output_path / "trajectories.jsonl", trajectories, "trajectory_id"
         )
