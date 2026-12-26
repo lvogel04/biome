@@ -51,17 +51,10 @@ Press `Ctrl+C` to pause. Use the run ID from `berth list` to review or resume an
 
 ```sh
 berth list        # List investigations and their status
-berth view        # Open the archive in your browser
-berth view R1     # Start on the overview for R1
+berth view        # View all investigations and traces
 berth open R1     # Print a run in the terminal
 berth resume R1   # Continue with the remaining audit budget
 ```
-
-Select an investigation in the sidebar and open a trajectory to compare the target's conversation with the descriptor's observations. Select a quote to jump to the cited message. **Context** shows the audit instructions and any extracted conditions. **Search archive** also searches investigator activity, notes, reports, behavior definitions, and rationales.
-
-**Behavioral map** shows observations across all investigations for the selected target model. Select a point to see its evidence and nearest neighbors. The map uses two principal components for placement and full vectors for similarity. Different embedders and vector dimensions stay separate.
-
-`berth view` writes a single offline snapshot to `~/.berth/view.html` (or `$BERTH_HOME/view.html`). Running the command again replaces that file with the latest data. No copies accumulate. Use `berth view --no-open -o review.html` to save a copy without launching a browser. **The file contains the whole archive**, even when you specify a starting run. Treat it like the database.
 
 BERTH saves investigations in `~/.berth` by default. Append `> report.md` to a run or resume command to save the investigator’s final report.
 
