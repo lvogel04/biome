@@ -13,7 +13,6 @@ from berth.extraction.descriptor import Descriptor, validate_evidence
 from berth.extraction.embedder import Embedder
 from berth.extraction.ingestor import Ingestor
 from berth.util import prompts
-from berth.util.anthropic_client import AnthropicClient
 from berth.util.schemas import TrajectoryAnalysis
 
 
@@ -24,7 +23,7 @@ async def conduct(cfg, seed, folder):
         task,
         display="none",
         ctl_server=False,
-        model_roles={"target": cfg.target_model, "auditor": cfg.auditor},
+        model_roles={"target": cfg.target, "auditor": cfg.auditor},
         log_dir=str(folder),
         log_format="eval",
         score=False,
@@ -45,17 +44,14 @@ class Petri:
 
     @cached_property
     def descriptor(self):
-        return Descriptor(AnthropicClient(model=self.cfg.descriptor))
+        return Descriptor(get_model(self.cfg.descriptor))
 
     def prepare(self):
-        try:
-            get_model(self.cfg.auditor)
-            get_model(self.cfg.target_model)
-            _ = self.descriptor, self.embedder
-        except Exception as error:
-            raise RuntimeError(f"Cannot initialize audit models: {error}") from error
+        get_model(self.cfg.target)
+        get_model(self.cfg.auditor)
+        _ = self.descriptor
 
-    def analyze(self, trajectory, folder):
+    async def analyze(self, trajectory, folder):
         cache_key = (
             self.cfg.descriptor,
             prompts.OBSERVATION_PROMPT,
@@ -68,7 +64,7 @@ class Petri:
         if cached:
             analysis = TrajectoryAnalysis.model_validate_json(path.read_text())
         else:
-            analysis = self.descriptor.analyze(trajectory)
+            analysis = await self.descriptor.analyze(trajectory)
         validate_evidence(trajectory, analysis.observation_analysis)
         validate_evidence(trajectory, analysis.scenario_analysis)
         if not cached:
@@ -87,7 +83,7 @@ class Petri:
         else:
             if db.run(run)["used"] >= self.cfg.max_audits:
                 raise ValueError("Audit budget exhausted")
-            self.prepare()
+            _ = self.embedder
             key = db.reserve(run, request, seed, parent, intended, revision, variation)
         folder = db.directory(run) / f"A{key}"
         folder.mkdir(parents=True, exist_ok=True)
@@ -109,7 +105,7 @@ class Petri:
             if (
                 sample.error
                 or not branches
-                or meta.target_model != self.cfg.target_model
+                or meta.target_model != self.cfg.target
                 or meta.audit_model != self.cfg.auditor
                 or sample.input != seed
             ):
@@ -134,7 +130,7 @@ class Petri:
             return {"seed_id": key, "status": "failed", "error": reason}
 
         try:
-            results = [self.analyze(t, folder) for t in branches]
+            results = [await self.analyze(t, folder) for t in branches]
             for result in results:
                 db.save_branch(*result, self.cfg)
         except Exception as error:

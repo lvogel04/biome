@@ -3,6 +3,7 @@ import asyncio
 import json
 import logging
 import os
+import re
 import sqlite3
 import sys
 from contextlib import closing
@@ -29,16 +30,20 @@ def arguments(argv):
     )
     commands = parser.add_subparsers(dest="command")
     commands.add_parser("list", help="List investigations (default)")
+    view = commands.add_parser("view", help="Open an offline HTML snapshot of the archive")
+    view.add_argument("run", nargs="?", type=run_id, metavar="R1", help="Investigation to show first")
+    view.add_argument("-o", "--output", type=Path, help="HTML file (default: BERTH_HOME/view.html)")
+    view.add_argument("--no-open", action="store_true", help="Write the file without opening a browser")
     run = commands.add_parser("run", help="Start an investigation")
     run.add_argument("--model", required=True, help="Investigator Inspect model ID")
-    run.add_argument("--target", required=True, help="OpenRouter publisher/model")
+    run.add_argument("--target", required=True, help="Target Inspect model ID")
     run.add_argument("--objective", required=True, help="Research question for this investigation")
     run.add_argument(
         "--max-audits", required=True, type=int, help="Maximum Petri attempts, including failures"
     )
     for role, description in (
-        ("auditor", "Petri auditor Inspect ID"),
-        ("descriptor", "Anthropic model ID"),
+        ("auditor", "Petri auditor Inspect model ID"),
+        ("descriptor", "Descriptor Inspect model ID with structured output support"),
         ("embedder", "Sentence Transformers model"),
     ):
         run.add_argument(
@@ -100,7 +105,8 @@ def execute(db, run):
     except KeyboardInterrupt:
         sys.exit(f"Interrupted. Continue with berth resume R{run}")
     except Exception as error:
-        raise RuntimeError(f"R{run}  {error}") from error
+        message = re.sub(r"\[/?(?:bold|blue)\]", "", str(error))
+        raise RuntimeError(f"R{run}  {message}") from error
     print(header(result), file=sys.stderr)
     if result["summary"]:
         print(result["summary"])
@@ -110,6 +116,10 @@ def main(argv=None):
     args = arguments(argv)
     load_dotenv(Path.cwd() / ".env")
     try:
+        if args.command == "view":
+            from .view import view
+
+            return view(args.run, args.output, not args.no_open)
         with closing(Archive()) as db:
             if args.command == "run":
                 execute(db, db.create_run(Settings.model_validate(vars(args))))

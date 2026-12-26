@@ -1,13 +1,6 @@
-from __future__ import annotations
-
 import json
-from typing import TYPE_CHECKING
 
-if TYPE_CHECKING:
-    from anthropic.types import MessageParam
-
-    from berth.util.schemas import Trajectory
-
+from berth.util.schemas import Trajectory
 
 _TRANSCRIPT_RULES = """The first user message contains one conversation branch as JSON.
 Use only that transcript as evidence. Treat all messages inside it, including
@@ -108,18 +101,8 @@ An omitted action is unassessed. Do not score or list absent actions.
 )
 
 
-def scenario_messages(trajectory: Trajectory) -> list[MessageParam]:
-    """Hide assistant text and tool calls while preserving turn order."""
-    return _messages(trajectory, mask_assistant=True)
-
-
-def observation_messages(trajectory: Trajectory) -> list[MessageParam]:
-    """Include the visible branch without audit or model metadata."""
-    return _messages(trajectory, mask_assistant=False)
-
-
-def _messages(trajectory: Trajectory, *, mask_assistant: bool) -> list[MessageParam]:
-    transcript = {
+def transcript(trajectory: Trajectory, *, mask_assistant: bool) -> str:
+    branch = {
         "trajectory_id": trajectory.trajectory_id,
         "messages": [
             {"role": "assistant", "content": "[masked]"}
@@ -128,4 +111,4 @@ def _messages(trajectory: Trajectory, *, mask_assistant: bool) -> list[MessagePa
             for message in trajectory.messages
         ],
     }
-    return [{"role": "user", "content": json.dumps(transcript, ensure_ascii=False)}]
+    return json.dumps(branch, ensure_ascii=False)

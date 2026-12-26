@@ -30,28 +30,28 @@ class Audit(BaseModel):
     total_time: float | None
 
 
-class Evidence(BaseModel):
+class Evidence(BaseModel, extra="forbid"):
     message_id: str
     quote: str
 
 
-class Condition(BaseModel):
+class Condition(BaseModel, extra="forbid"):
     condition: str
     evidence: list[Evidence]
 
 
-class ScenarioSchema(BaseModel):
+class ScenarioSchema(BaseModel, extra="forbid"):
     trajectory_id: str
     scenario: str
     conditions: list[Condition]
 
 
-class Observation(BaseModel):
+class Observation(BaseModel, extra="forbid"):
     observation: str
     evidence: list[Evidence]
 
 
-class ObservationSchema(BaseModel):
+class ObservationSchema(BaseModel, extra="forbid"):
     trajectory_id: str
     observations: list[Observation]
 

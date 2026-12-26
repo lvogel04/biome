@@ -1,7 +1,10 @@
+import json
+
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from berth.extraction.embedder import DEFAULT_EMBEDDER
-from berth.util.anthropic_client import DEFAULT_MODEL
+
+DEFAULT_MODEL = "openrouter/anthropic/claude-haiku-5.5"
 
 
 class Settings(BaseModel):
@@ -10,18 +13,23 @@ class Settings(BaseModel):
     target: str
     objective: str
     max_audits: int = Field(gt=0)
-    auditor: str = f"anthropic/{DEFAULT_MODEL}"
+    auditor: str = DEFAULT_MODEL
     descriptor: str = DEFAULT_MODEL
     embedder: str = DEFAULT_EMBEDDER
 
-    @field_validator("target")
+    @field_validator("model", "target", "auditor", "descriptor")
     @classmethod
-    def target_id(cls, value):
-        parts = value.split("/")
-        if len(parts) != 2 or not all(parts) or any(c.isspace() for c in value):
-            raise ValueError("Expected an OpenRouter publisher/model ID")
+    def model_id(cls, value):
+        provider, _, name = value.partition("/")
+        if not provider or not name or any(c.isspace() for c in value):
+            raise ValueError("Expected an Inspect AI model ID (provider/model)")
         return value
 
-    @property
-    def target_model(self):
-        return f"openrouter/{self.target}"
+    @classmethod
+    def from_run(cls, run):
+        settings = json.loads(run["settings"])
+        # Older settings omitted the target and descriptor provider prefixes.
+        settings["target"] = run["target_model"]
+        if (name := settings.get("descriptor")) and "/" not in name:
+            settings["descriptor"] = f"anthropic/{name}"
+        return cls.model_validate(settings)

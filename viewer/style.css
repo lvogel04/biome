@@ -1,0 +1,85 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  body {
+    @apply bg-white text-sm text-zinc-900 antialiased tabular-nums;
+  }
+  h1,
+  h2,
+  h3 {
+    @apply font-semibold text-balance;
+  }
+  p {
+    @apply text-pretty;
+  }
+  main,
+  section,
+  article,
+  aside,
+  div {
+    @apply min-h-0 min-w-0;
+  }
+  * {
+    @apply border-zinc-200;
+    scrollbar-width: thin;
+    scrollbar-color: theme(colors.zinc.300) transparent;
+  }
+  :focus-visible {
+    @apply outline-2 outline-teal-700 outline-offset-2;
+  }
+  main {
+    overflow-wrap: anywhere;
+  }
+  button,
+  a,
+  summary,
+  select {
+    @apply cursor-pointer;
+  }
+  button:disabled {
+    @apply cursor-default opacity-40;
+  }
+  summary {
+    @apply list-none;
+  }
+  summary::-webkit-details-marker {
+    display: none;
+  }
+  svg {
+    @apply shrink-0;
+  }
+  mark {
+    @apply rounded-sm bg-amber-200 text-inherit;
+  }
+}
+@layer components {
+  .list-title {
+    @apply flex items-center gap-2 border-b pb-3 text-base;
+  }
+  .entry {
+    @apply flex items-center justify-between gap-3 border-b border-zinc-100 py-2.5 text-zinc-700 hover:text-teal-800 hover:underline underline-offset-4;
+  }
+  .link {
+    @apply text-left font-medium text-teal-700 hover:text-teal-900 hover:underline underline-offset-2;
+  }
+  .meta {
+    @apply flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-zinc-500;
+  }
+  .panel {
+    @apply flex flex-col overflow-hidden bg-white;
+  }
+  .scroll {
+    @apply flex-1 overflow-y-auto overscroll-contain;
+  }
+  .panel-head {
+    @apply flex shrink-0 items-center justify-between gap-3 border-b px-5 py-4;
+  }
+  .kicker {
+    @apply mb-2 flex items-center gap-2 text-sm font-semibold;
+  }
+  .prose-copy {
+    @apply whitespace-pre-wrap text-base leading-7 text-zinc-800;
+  }
+}

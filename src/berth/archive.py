@@ -8,9 +8,13 @@ from berth.extraction.vector_store import VectorStore
 from .config import Settings
 
 
+def archive_home(home: Path | None = None):
+    return Path(home or os.environ.get("BERTH_HOME", "~/.berth")).expanduser().resolve()
+
+
 class Archive(VectorStore):
     def __init__(self, home: Path | None = None):
-        self.home = Path(home or os.environ.get("BERTH_HOME", "~/.berth")).expanduser().resolve()
+        self.home = archive_home(home)
         self.home.mkdir(mode=0o700, parents=True, exist_ok=True)
         super().__init__(str(self.home / "berth.db"))
         if self.conn.execute("PRAGMA user_version").fetchone()[0] == 0:
@@ -56,7 +60,7 @@ class Archive(VectorStore):
         with self.conn:
             return self.conn.execute(
                 "INSERT INTO runs(target_model,settings,status) VALUES (?,?,'ready')",
-                (cfg.target_model, cfg.model_dump_json()),
+                (cfg.target, cfg.model_dump_json()),
             ).lastrowid
 
     def run(self, run_id):
@@ -109,9 +113,8 @@ class Archive(VectorStore):
         with self.conn:
             self.conn.execute("BEGIN IMMEDIATE")
             run = self.writable_run(run_id)
-            cfg = Settings.model_validate_json(run["settings"])
-            target = cfg.target_model
-            if run["used"] >= cfg.max_audits:
+            target = run["target_model"]
+            if run["used"] >= json.loads(run["settings"])["max_audits"]:
                 raise ValueError("Audit budget exhausted. Summarize existing evidence.")
             if parent is not None:
                 self.one(

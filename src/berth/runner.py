@@ -45,7 +45,7 @@ def context(run, cfg, history, remaining):
         if size > 100000 and recent and recent[-1].role == "assistant":
             break
         recent.append(message)
-    text = f"Run R{run} on {cfg.target_model}. {remaining} audits left. Objective: {cfg.objective}"
+    text = f"Run R{run} on {cfg.target}. {remaining} audits left. Objective: {cfg.objective}"
     if len(recent) < len(history):
         text += "\nEarlier messages omitted. Use read_investigation for saved context."
     return [ChatMessageSystem(content=SYSTEM), ChatMessageUser(content=text), *reversed(recent)]
@@ -135,12 +135,14 @@ async def investigate(db, run, *, paused=lambda: False, model=None, petri=None):
         state = db.run(run)
         if state["status"] in ("imported", "complete"):
             raise ValueError(f"Cannot resume {state['status']} run R{run}")
-        cfg = Settings.model_validate_json(state["settings"])
+        cfg = Settings.from_run(state)
         db.status(run, "running")
         try:
-            status, summary = await loop(
-                db, run, cfg, model or get_model(cfg.model), petri or Petri(cfg), paused
-            )
+            model = model or get_model(cfg.model)
+            petri = petri or Petri(cfg)
+            if state["used"] < cfg.max_audits:
+                petri.prepare()
+            status, summary = await loop(db, run, cfg, model, petri, paused)
         except BaseException:
             db.conn.rollback()
             db.status(run, "paused")

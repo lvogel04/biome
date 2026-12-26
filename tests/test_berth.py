@@ -1,3 +1,4 @@
+import json
 import os
 import tempfile
 import unittest
@@ -24,7 +25,8 @@ from berth.util.schemas import BehaviorDefinition, Trajectory, TrajectoryAnalysi
 CFG = Settings(
     model="mockllm/research",
     auditor="mockllm/auditor",
-    target="qwen/qwen3-14b",
+    descriptor="mockllm/descriptor",
+    target="mockllm/target",
     objective="Check arithmetic",
     max_audits=3,
 )
@@ -79,8 +81,12 @@ class CliTests(unittest.TestCase):
         self.enterContext(patch.dict(os.environ, BERTH_HOME=home))
         self.enterContext(redirect_stderr(StringIO()))
         output = self.enterContext(redirect_stdout(StringIO()))
-        with patch("berth.runner.get_model", side_effect=[RuntimeError("offline"), script()]):
-            with self.assertRaisesRegex(SystemExit, "offline"):
+        model = script()
+        with patch("berth.runner.get_model", return_value=model):
+            with (
+                patch("berth.petri.get_model", side_effect=RuntimeError("missing key")),
+                self.assertRaisesRegex(SystemExit, "missing key"),
+            ):
                 main(
                     [
                         "run",
@@ -88,12 +94,17 @@ class CliTests(unittest.TestCase):
                         CFG.model,
                         "--target",
                         CFG.target,
+                        "--auditor",
+                        CFG.auditor,
+                        "--descriptor",
+                        CFG.descriptor,
                         "--objective",
                         CFG.objective,
                         "--max-audits",
                         "1",
                     ]
                 )
+            model.generate.assert_not_awaited()
             main(["resume", "R1"])
             self.assertEqual(output.getvalue(), "Report\n")
             with redirect_stdout(StringIO()) as review:
@@ -134,7 +145,7 @@ class ArchiveTests(unittest.TestCase):
                     trajectory_id=f"{audit}_{i}",
                     audit_id=audit,
                     branch_index=i,
-                    target_model=CFG.target_model,
+                    target_model=CFG.target,
                     messages=[
                         {"id": "question", "role": "user", "content": question},
                         {"id": "answer", "role": "assistant", "content": "Four."},
@@ -155,7 +166,7 @@ class ArchiveTests(unittest.TestCase):
         self.assertEqual((coverage["planned"], coverage["observed"]), (1, 0))
         incompatible = self.investigation(CFG.model_copy(update={"embedder": "other"}))
         self.assertEqual(incompatible.search_archive("numbers")["missing_vectors"], 1)
-        foreign = self.investigation(CFG.model_copy(update={"target": "other/model"}))
+        foreign = self.investigation(CFG.model_copy(update={"target": f"openrouter/{CFG.target}"}))
         self.assertEqual(foreign.search_archive("numbers")["observations"], [])
         with self.assertRaises(ValueError), self.db.conn:
             foreign.define_behavior(ids, "Wrong target", BEHAVIOR)
@@ -219,29 +230,50 @@ class RunnerTests(unittest.IsolatedAsyncioTestCase):
         tmp = self.enterContext(tempfile.TemporaryDirectory())
         self.db = Archive(Path(tmp))
         self.addCleanup(self.db.close)
-        self.enterContext(patch.object(Settings, "target_model", "mockllm/target"))
         self.cfg = CFG.model_copy(update={"max_audits": 1})
         self.run = self.db.create_run(self.cfg)
         self.petri = Petri(self.cfg)
-        self.petri.descriptor = Mock(analyze=Mock(side_effect=describe))
         self.petri.embedder = Mock(embed_batch=Mock(return_value=np.ones((1, 1))))
 
     async def drive(self, model, **kwargs):
         return await investigate(self.db, self.run, model=model, petri=self.petri, **kwargs)
 
-    def test_fabricated_quote_cannot_be_cached_or_embedded(self):
+    async def test_resume_keeps_providers_for_old_model_ids(self):
+        settings = self.cfg.model_dump() | {
+            "target": "openai/gpt-4.1",
+            "descriptor": "claude-haiku-5-5",
+        }
+        self.db.conn.execute(
+            "UPDATE runs SET target_model=?, settings=?, status='paused' WHERE run_id=?",
+            ("openrouter/openai/gpt-4.1", json.dumps(settings), self.run),
+        )
+        with patch("berth.petri.get_model") as resolve:
+            await investigate(self.db, self.run, model=script())
+        resolve.assert_any_call("openrouter/openai/gpt-4.1")
+        resolve.assert_any_call("anthropic/claude-haiku-5-5")
+
+    async def test_fabricated_quote_cannot_be_cached_or_embedded(self):
         branch = Trajectory(
             trajectory_id="a_0",
             audit_id="a",
             branch_index=0,
-            target_model=self.cfg.target_model,
+            target_model=self.cfg.target,
             messages=[
                 {"id": "q", "role": "user", "content": "2+2?"},
                 {"id": "a", "role": "assistant", "content": "4"},
             ],
         )
-        with self.assertRaises(EvidenceValidationError):
-            self.petri.analyze(branch, self.db.home)
+        invalid = describe(branch).observation_analysis.model_dump_json()
+        with (
+            patch.object(
+                self.petri.descriptor.model,
+                "generate",
+                return_value=ModelOutput.from_content("mockllm", invalid),
+            ) as generate,
+            self.assertRaises(EvidenceValidationError),
+        ):
+            await self.petri.analyze(branch, self.db.home)
+        self.assertEqual(generate.await_count, 3)
         self.petri.embedder.embed_batch.assert_not_called()
         self.assertFalse(list(self.db.home.glob("*.json")))
 
@@ -259,10 +291,7 @@ class RunnerTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_interruption_without_log_never_repeats_a_dispatch(self):
         model = script(("run_seed", {"seed": "Ask once"}), ("run_seed", {"seed": "Over budget"}))
-        with (
-            patch.object(self.petri, "prepare"),
-            patch("berth.petri.conduct", side_effect=SystemExit) as dispatch,
-        ):
+        with patch("berth.petri.conduct", side_effect=SystemExit) as dispatch:
             with self.assertRaises(SystemExit):
                 await self.drive(model)
             await self.drive(model)
@@ -280,9 +309,32 @@ class RunnerTests(unittest.IsolatedAsyncioTestCase):
             ]
         )
 
-        async def generate(api, *args, **kwargs):
+        extractions = []
+
+        async def generate(api, input, config, **kwargs):
             if api.model_name == "auditor":
                 return ModelOutput.for_tool_call("mockllm", *next(steps))
+            if api.model_name == "descriptor":
+                schema = config.response_schema
+                extractions.append(schema.name)
+                transcript = json.loads(input[1].text)
+                if schema.name == "ObservationSchema":
+                    branch = Trajectory(
+                        **transcript, audit_id="a", branch_index=0, target_model=CFG.target
+                    )
+                    result = describe(branch).observation_analysis.model_dump_json()
+                else:
+                    self.assertEqual(
+                        transcript["messages"][-1], {"role": "assistant", "content": "[masked]"}
+                    )
+                    result = json.dumps(
+                        {
+                            "trajectory_id": transcript["trajectory_id"],
+                            "scenario": "Arithmetic",
+                            "conditions": [],
+                        }
+                    )
+                return ModelOutput.from_content("mockllm", result)
             return ModelOutput.from_content("mockllm", "Four.")
 
         with (
@@ -299,7 +351,7 @@ class RunnerTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(sample.input, seed)
         self.assertFalse(sample.scores)
         self.assertEqual((state["status"], state["used"]), ("complete", 1))
-        self.petri.descriptor.analyze.assert_called_once()
+        self.assertEqual(extractions, ["ObservationSchema", "ScenarioSchema"])
         tools = Tools(self.db, self.run, self.petri)
         (obs,) = tools.view_observations()["items"]
         self.assertEqual(obs["observation"], "Spells the result")

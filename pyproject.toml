@@ -8,7 +8,7 @@ version = "0.1.0"
 description = "Behavioral Evaluation Red Teaming Harness"
 requires-python = ">=3.12"
 dependencies = [
-    "anthropic>=0.75", "filelock>=3", "inspect-ai>=0.3.292", "inspect-petri>=3.1.1,<4",
+    "filelock>=3", "inspect-ai>=0.3.292", "inspect-petri>=3.1.1,<4",
     "numpy>=1.26", "openai>=2", "pydantic>=2.10", "python-dotenv", "sentence-transformers>=5",
 ]
 
@@ -22,3 +22,4 @@ namespaces = false
 
 [tool.setuptools.package-data]
 berth = ["schema.sql"]
+"berth.static" = ["*.html", "*.css", "*.js", "licenses.txt"]

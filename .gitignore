@@ -30,3 +30,6 @@ dist/
 .idea/
 .vscode/
 .ipynb_checkpoints/
+
+# Viewer build dependencies
+/viewer/node_modules/
