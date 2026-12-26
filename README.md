@@ -1,8 +1,10 @@
 # BERTH - Behavioral Evaluation Red Teaming Harness
 
-BERTH gives an agent an objective and budget and allows it to run simulated environments to elicit misaligned behaviors from a target model. For each target model, it keeps track of a behavioral mapping, investigative memory, and scenario archive across agents such that investigations can can build off each other.
+BERTH gives an agent an objective and budget and allows it to run simulated environments to elicit misaligned behaviors from a target model. For each target model, it keeps track of a behavioral mapping, investigative memory, and scenario archive across agents such that investigations can build off each other.
 
-The goal of BERTH IS WHAT.
+The goal of BERTH is to comprehensively red team and test a model's behavior space in order to build out an understanding of what misaligned behaviors exist and under what conditions they occur.
+
+This project builds off amazing research done by the [AI Security Institute](https://inspect.aisi.org.uk/) and [Anthropic and Meridian Labs](https://github.com/meridianlabs-ai/inspect_petri).
 
 ## Overview
 
@@ -18,7 +20,7 @@ Each run has its own investigation memory. Runs share both archives when the ful
 
 ## Quick start
 
-We use Inspect AI for evaluation infrastructure, so model IDs for each role must be set with Inspect AI model IDs. Corresponding API keys should. be set in `.env`.
+We use Inspect AI for evaluation infrastructure, so model IDs for each role must be set with Inspect AI model IDs. Corresponding API keys should be set in `.env`.
 
 ```sh
 uv sync
