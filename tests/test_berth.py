@@ -1,5 +1,8 @@
+import os
 import tempfile
 import unittest
+from contextlib import redirect_stderr, redirect_stdout
+from io import StringIO
 from pathlib import Path
 from unittest.mock import AsyncMock, Mock, patch
 
@@ -10,6 +13,7 @@ from inspect_ai.model import ModelOutput
 from inspect_ai.model._providers.mockllm import MockLLM
 
 from berth.archive import Archive
+from berth.cli import main
 from berth.config import Settings
 from berth.extraction.descriptor import EvidenceValidationError
 from berth.petri import Petri
@@ -67,6 +71,34 @@ def script(*steps):
     ]
     responses.append(ModelOutput.from_content("mockllm", "Report"))
     return Mock(generate=AsyncMock(side_effect=responses))
+
+
+class CliTests(unittest.TestCase):
+    def test_resume_prints_only_the_report_and_open_reads_it_offline(self):
+        home = self.enterContext(tempfile.TemporaryDirectory())
+        self.enterContext(patch.dict(os.environ, BERTH_HOME=home))
+        self.enterContext(redirect_stderr(StringIO()))
+        output = self.enterContext(redirect_stdout(StringIO()))
+        with patch("berth.runner.get_model", side_effect=[RuntimeError("offline"), script()]):
+            with self.assertRaisesRegex(SystemExit, "offline"):
+                main(
+                    [
+                        "run",
+                        "--model",
+                        CFG.model,
+                        "--target",
+                        CFG.target,
+                        "--objective",
+                        CFG.objective,
+                        "--max-audits",
+                        "1",
+                    ]
+                )
+            main(["resume", "R1"])
+            self.assertEqual(output.getvalue(), "Report\n")
+            with redirect_stdout(StringIO()) as review:
+                main(["open", "R1"])
+            self.assertIn("Report", review.getvalue())
 
 
 class ArchiveTests(unittest.TestCase):
